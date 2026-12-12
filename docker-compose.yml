@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: merchant-catalog-db
+    environment:
+      POSTGRES_DB: catalog_db
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: catalog
+    ports:
+      - "5432:5432"
+    volumes:
+      - catalog_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog -d catalog_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  restaurant-api:
+    build: .
+    container_name: mock-restaurant-api
+    command: ["uvicorn", "mock_merchants.restaurant_api.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+
+  supermarket-api:
+    build: .
+    container_name: mock-supermarket-api
+    command: ["uvicorn", "mock_merchants.supermarket_api.main:app", "--host", "0.0.0.0", "--port", "8002"]
+    ports:
+      - "8002:8002"
+
+  convenience-api:
+    build: .
+    container_name: mock-convenience-api
+    command: ["uvicorn", "mock_merchants.convenience_api.main:app", "--host", "0.0.0.0", "--port", "8003"]
+    ports:
+      - "8003:8003"
+
+  merchant-app:
+    build: .
+    container_name: merchant-integration-app
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    environment:
+      APP_NAME: "Merchant Integration Platform"
+      DATABASE_URL: postgresql+psycopg://catalog:catalog@db:5432/catalog_db
+      AUTO_CREATE_TABLES: "false"
+      LOG_LEVEL: INFO
+      HTTP_TIMEOUT_SECONDS: "15"
+      HTTP_MAX_RETRIES: "3"
+      HTTP_BACKOFF_SECONDS: "0.5"
+      MAX_PAGES_PER_SYNC: "500"
+      DEFAULT_PAGE_SIZE: "100"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      restaurant-api:
+        condition: service_started
+      supermarket-api:
+        condition: service_started
+      convenience-api:
+        condition: service_started
+
+volumes:
+  catalog_postgres_data:
